@@ -17,9 +17,10 @@ i pokazuje w okienku wszystkie sprawdzenia: po lewej lista, po prawej szczegół
 curl -fsSL https://raw.githubusercontent.com/milosz7-dev/milosmp-sprawdzarka/main/uruchom.sh | bash
 ```
 
-Na Linuksie program może zapytać o hasło **sudo**. Jest potrzebne tylko do odczytu pamięci gry
-(system blokuje to zwykłym programom, `kernel.yama.ptrace_scope`). Możesz pominąć (Ctrl+C przy pytaniu
-o hasło). Wtedy pozycja „Pamięć gry” pokaże BRAK DANYCH.
+Na Linuksie skrypt zapyta, czy włączyć skan pamięci gry, i wtedy poprosi o hasło **sudo**. Hasło jest
+potrzebne tylko do odczytu pamięci gry (system blokuje to zwykłym programom, `kernel.yama.ptrace_scope`).
+Okienko i reszta skanu działają jako zwykły użytkownik. Po odpowiedzi „n” pozycja „Pamięć gry” pokaże
+BRAK DANYCH.
 
 ### Windows (PowerShell)
 
@@ -113,8 +114,9 @@ Wynik to **wskazówka dla admina, nie wyrok**. Brak znalezisk nie znaczy, że ko
   kliencie (Prism, Flatpak) program wykrył mody Meteor Client i Wurst (nazwa + klasy w jarze), paczki X-Ray
   w profilach Lunar Client, Baritone i Freecam (do sprawdzenia) oraz wpisy w logach launchera. Skan pamięci:
   ok. 50 MB/s.
-- **Windows**: kompiluje się i przechodzi skan w trybie tekstowym na GitHub Actions (`windows-latest`),
-  gdzie powstaje też plik `.exe`. Nie był testowany na prawdziwym komputerze z Minecraftem.
+- **Windows**: skan w trybie tekstowym przechodzi na GitHub Actions (`windows-latest`, Windows Server 2025):
+  lista procesów, Kosz, Recent, historia PowerShell, czas działania. Tam też powstaje plik `.exe`.
+  Nie był testowany na prawdziwym komputerze z działającym Minecraftem (skan pamięci, lista DLL gry).
 - **macOS**: nie testowany na prawdziwym Macu (brak sprzętu). Kod używa tylko `ps`, `lsof`, `sysctl`,
   `sqlite3` i `plistlib`. Do sprawdzenia przy pierwszym użyciu: okienko na systemowym Pythonie, dostęp do
   Kosza i ostatnich elementów bez „Pełnego dostępu do dysku”.

@@ -39,21 +39,28 @@ else
 fi
 echo "Suma programu: $SUMA (ta sama pojawi się w raporcie)"
 
+TTY=0
+if (exec </dev/tty) 2>/dev/null; then TTY=1; fi
+
 # Linux: odczyt pamięci gry zwykle wymaga sudo (kernel.yama.ptrace_scope).
 # Hasło trafia tylko do systemowego sudo; program poprosi o nie raz, na sam skan pamięci.
-if [ "$(uname)" = "Linux" ] && [ "$(id -u)" != "0" ] && command -v sudo >/dev/null 2>&1; then
+if [ "$TTY" = 1 ] && [ "$(uname)" = "Linux" ] && [ "$(id -u)" != "0" ] && command -v sudo >/dev/null 2>&1; then
   SCOPE="$(cat /proc/sys/kernel/yama/ptrace_scope 2>/dev/null || echo 0)"
   if [ "$SCOPE" != "0" ]; then
     echo
     echo "Skan pamięci gry wymaga uprawnień administratora (sudo)."
-    echo "Podaj hasło, żeby go włączyć, albo naciśnij Ctrl+C przy pytaniu o hasło, żeby pominąć."
-    sudo -v </dev/tty || echo "Pominięto — pozycja „Pamięć gry” pokaże BRAK DANYCH."
+    printf "Włączyć skan pamięci (zapyta o hasło)? [T/n] "
+    read -r ODP </dev/tty || ODP="n"
+    case "$ODP" in
+      [nN]*) echo "Pominięto — pozycja „Pamięć gry” pokaże BRAK DANYCH." ;;
+      *) sudo -v </dev/tty || echo "Nie udało się — pozycja „Pamięć gry” pokaże BRAK DANYCH." ;;
+    esac
   fi
 fi
 
 export TK_SILENCE_DEPRECATION=1
 cd "$DIR"
-if [ -e /dev/tty ]; then
+if [ "$TTY" = 1 ]; then
   exec "$PY" sprawdzarka.py "$@" </dev/tty
 else
   exec "$PY" sprawdzarka.py "$@"

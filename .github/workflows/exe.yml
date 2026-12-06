@@ -23,6 +23,8 @@ jobs:
           pyinstaller --onefile --windowed --name SprawdzarkaMiloSMP --icon logo.png --add-data "sygnatury.txt;." --add-data "logo.png;." sprawdzarka.py
       - name: Test (tryb tekstowy)
         shell: pwsh
+        env:
+          PYTHONIOENCODING: utf-8
         run: |
           python sprawdzarka.py --bez-okna --raport raport-ci.json
           python -c "import json; d=json.load(open('raport-ci.json', encoding='utf-8')); print(d['werdykt']); [print(s['status'], s['nazwa'], s['brak_danych']) for s in d['sprawdzenia']]"

@@ -1,0 +1,41 @@
+name: Windows .exe
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: PyInstaller
+        run: |
+          python -m pip install --upgrade pip pyinstaller pillow
+          python -m py_compile sprawdzarka.py
+          pyinstaller --onefile --windowed --name SprawdzarkaMiloSMP --icon logo.png --add-data "sygnatury.txt;." --add-data "logo.png;." sprawdzarka.py
+      - name: Test (tryb tekstowy)
+        shell: pwsh
+        run: |
+          python sprawdzarka.py --bez-okna --raport raport-ci.json
+          python -c "import json; d=json.load(open('raport-ci.json', encoding='utf-8')); print(d['werdykt']); [print(s['status'], s['nazwa'], s['brak_danych']) for s in d['sprawdzenia']]"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SprawdzarkaMiloSMP
+          path: |
+            dist/SprawdzarkaMiloSMP.exe
+            raport-ci.json
+      - name: Wydanie
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release create "${{ github.ref_name }}" dist/SprawdzarkaMiloSMP.exe --title "Sprawdzarka MiloSMP ${{ github.ref_name }}" --notes "Windows: plik .exe (nie wymaga Pythona). Linux/macOS: zobacz README."

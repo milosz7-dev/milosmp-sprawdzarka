@@ -1,0 +1,215 @@
+# Sygnatury Sprawdzarki MiloSMP
+# ------------------------------------------------------------------
+# Plik do edycji przez administrację. Jedna pozycja w linii.
+# Linie zaczynające się od # to komentarze. Wielkość liter nie ma znaczenia
+# (poza sekcjami [ciagi_*], gdzie liczy się dokładny zapis — tak jak w pamięci gry).
+#
+# Nazwy są dopasowywane jako osobne słowa: "wurst" pasuje do "Wurst-Client-7.4.jar",
+# ale nie do "bratwurstmod.jar". Pozycja zaczynająca się od "re:" to wyrażenie
+# regularne Pythona (np. re:^vape.*\.jar$).
+#
+# Program ma też wbudowaną kopię tej listy — używa jej, gdy tego pliku brakuje.
+# Plik obok programu ma pierwszeństwo.
+# ------------------------------------------------------------------
+
+[nazwy]
+# Mocne, charakterystyczne nazwy: szukane wszędzie (pliki, mody, procesy, historia).
+wurst
+wurstclient
+meteor-client
+meteorclient
+meteor-addon
+aristois
+impactclient
+liquidbounce
+liquid-bounce
+futureclient
+future-client
+rusherhack
+vape
+vapelite
+vape-lite
+doomsday
+doomsdayclient
+ravenb+
+ravenbplus
+sigmaclient
+sigma5
+kamiblue
+salhack
+thunderhack
+bleachhack
+huzuni
+skillclient
+pyroclient
+3arthh4ck
+earthhack
+novoline
+riseclient
+rise6
+astolfo
+dripclient
+akrien
+wexside
+nursultan
+coffeeclient
+coffee-client
+prestigeclient
+inertiaclient
+xraymod
+advancedxray
+advanced-xray
+xray-ultimate
+xrayultimate
+killaura
+autoclicker
+auto-clicker
+xclicker
+
+[nazwy_kontekst]
+# Mocne, ale to zwykłe słowa (np. "future", "impact"): sprawdzane tylko w kontekście
+# Minecrafta — nazwy plików .jar, ID modów, foldery versions/, paczki zasobów, argumenty Javy.
+impact
+future
+raven
+sigma
+jello
+kami
+phobos
+konas
+inertia
+wolfram
+gamesense
+pyro
+tenacity
+exhibition
+drip
+whiteout
+entropy
+breeze
+slinky
+koid
+itami
+celestial
+deadcode
+lumina
+prestige
+xray
+x-ray
+
+[nazwy_slabe]
+# Słabe: rzeczy często zakazane lub dające przewagę, ale nie zawsze cheaty.
+# Wynik "do sprawdzenia" — admin decyduje.
+baritone
+freecam
+minimap-entities
+seedcracker
+seed-cracker
+inventorytweaks-autosort
+autototem
+auto-totem
+autoeat
+elytrafly
+chestesp
+tracers
+fullbright
+clicker
+
+[pakiety]
+# Ścieżki klas wewnątrz plików .jar (działa też dla mod przemianowanego na "sodium.jar").
+# Szukane również w pamięci procesu gry (z kropkami i ukośnikami).
+net/wurstclient/
+meteordevelopment/meteorclient/
+net/ccbluex/liquidbounce/
+me/zeroeightsix/kami/
+org/kamiblue/
+net/futureclient/
+org/rusherhack/
+me/deftware/client/
+org/bleachhack/
+thunder/hack/
+me/earth/phobos/
+me/ionar/salhack/
+
+[pakiety_slabe]
+baritone/api/
+
+[ciagi_mocne]
+# Ciągi szukane w pamięci procesu Minecrafta ("doomsday strings").
+# Dokładny zapis (wielkość liter ma znaczenie).
+wurstclient
+WurstClient
+meteorclient
+LiquidBounce
+RusherHack
+Aristois
+futureclient
+ThunderHack
+BleachHack
+KamiBlue
+SalHack
+Doomsday Client
+vape.gg
+riseclient.com
+liquidbounce.net
+meteorclient.com
+wurstclient.net
+aristois.net
+rusherhack.org
+
+[ciagi_slabe]
+# Nazwy modułów spotykane w klientach z cheatami. Pojedyncze trafienie = do sprawdzenia.
+KillAura
+Killaura
+AutoCrystal
+CrystalAura
+TriggerBot
+AimAssist
+AutoClicker
+AntiKnockback
+ElytraFly
+ChestESP
+PlayerESP
+Freecam
+XRay
+baritone
+
+[procesy]
+# Nazwy działających programów (autoclickery, edytory pamięci, wstrzykiwacze).
+xclicker
+autoclicker
+auto-clicker
+gameconqueror
+scanmem
+pince
+cheatengine
+cheat engine
+murgaa
+clickermann
+opautoclicker
+xdotool-clicker
+
+[agenci_dozwoleni]
+# Fragmenty ścieżek -javaagent, które są normalne (launchery, skiny w trybie offline).
+authlib-injector
+.lunarclient
+lunar
+feather
+badlion
+labymod
+essential
+
+[wersje_dozwolone]
+# Wyrażenia regularne dla nazw folderów w versions/. Pozostałe są tylko wypisane do wglądu.
+re:^\d+\.\d+(\.\d+)?(-(pre|rc)\d+)?$
+re:^\d\dw\d\d[a-z]$
+re:^\d+\.\d+(\.\d+)?-.*(fabric|forge|neoforge|quilt|optifine).*$
+re:^(fabric-loader|quilt-loader|neoforge|forge|optifine|labymod).*$
+re:^\d+(\.\d+)+.*(forge|fabric|optifine|quilt).*$
+
+[sha256]
+# Format: <64 znaki hex> <opis>
+# Uzupełniaj hashami plików potwierdzonych jako cheat (np. przekazanych przez
+# graczy/moderację). Hash policzysz: sha256sum plik.jar (Linux) / shasum -a 256 plik.jar (macOS).
+# Przykład:
+# 0000000000000000000000000000000000000000000000000000000000000000 Przykładowy cheat 1.0

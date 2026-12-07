@@ -1,7 +1,8 @@
 # Sygnatury Sprawdzarki MiloSMP
 # ------------------------------------------------------------------
 # Plik do edycji przez administrację. Jedna pozycja w linii.
-# Linie zaczynające się od # to komentarze. Wielkość liter nie ma znaczenia
+# Komentarz to linia zaczynająca się od "# " (krzyżyk i spacja) albo sam "#".
+# (Ciąg zaczynający się od krzyżyka bez spacji, np. "#@_]D$f7", jest zwykłą pozycją.) Wielkość liter nie ma znaczenia
 # (poza sekcjami [ciagi_*], gdzie liczy się dokładny zapis — tak jak w pamięci gry).
 #
 # Nazwy są dopasowywane jako osobne słowa: "wurst" pasuje do "Wurst-Client-7.4.jar",
@@ -65,6 +66,16 @@ killaura
 autoclicker
 auto-clicker
 xclicker
+catlean
+seppuku
+baseclient
+cornos
+forgehax
+lambdaclient
+lambda-client
+aresclient
+tritonclient
+bopeclient
 
 [nazwy_kontekst]
 # Mocne, ale to zwykłe słowa (np. "future", "impact"): sprawdzane tylko w kontekście
@@ -96,6 +107,10 @@ lumina
 prestige
 xray
 x-ray
+ineria
+ares
+triton
+bope
 
 [nazwy_slabe]
 # Słabe: rzeczy często zakazane lub dające przewagę, ale nie zawsze cheaty.
@@ -114,6 +129,8 @@ chestesp
 tracers
 fullbright
 clicker
+invmove
+inventorymove
 
 [pakiety]
 # Ścieżki klas wewnątrz plików .jar (działa też dla mod przemianowanego na "sodium.jar").
@@ -156,6 +173,148 @@ meteorclient.com
 wurstclient.net
 aristois.net
 rusherhack.org
+
+[ciagi_doomsday]
+# Ciągi z pamięci klienta Doomsday (javaw.exe), z listy do System Informera / Process Hackera.
+# Dokładny zapis, jedna pozycja w linii (spacje w środku się liczą, na brzegach są obcinane).
+xVl,#WK
+#@_]D$f7+:!s
+8\cW!0voReLAd;
+Dwm2V[Kw
+]yBU]Ick
++$_s&BL P
+pkohge\_
+^Dk_gZblK
+![D'W7&
+YS<3]_$],4 1_dNp&q
+:b_feVh8WbFW
+HOEHv3xZ
+OV$\@jgxo&q1Wv\EW(
+xiO_kZEdFglDch
+hn#^K=9e52ijC
+i2nkhYbY
+CkN^dlN32F
+&)<j"haVWOJx
+4(hN8Bx]L?;l",
+f8784xiskN"ne^V
+[TNxWnxPMCbondnQ[Y
+jM'[A+Ax0"_%y1MCu
+CEy>KpT!\%*
+XLwOSiLwav
+-7=5TxR+d6[3j]
+xrp6#_h^
+N#h$C\Y[L<\w
+q[HlxCjGqOteW\FdaTD
+mVQtRYJCLk
+QEfOGhLDM
+ClUbCwMCJ^ZAId
+n,[*aeje
+9Lr?[*"
+WdKtG\n[YB_\a
+dNaGBibtWfaqO
+JxkgkyPQS
+r[R[HZKclxU
+R]jntXLF]
+Wb[TloBx
+dFyrkeI
+yokosJiM
+"U`,kGZ8G@URL
+rKo4mNjg<(!Y^fI^DJ
+=n>V$dB
+NW+I+:Lm1TI*mtv&(
+3]3+b^sq
+JZ^A\WH[HL[
+JDRvLaSjiw),b
+a*e2mJhy
+bxi[wI_srfBl
+OPobmcf[MP
+JvHCS"*M36a7 (@jHQ
+T>2W,EpwdbH
+aimx'J teX&
+qdBR&.via
+Wi[CNhp`[G
+IGmEr_AWn\
+ZOBCi#o
+-CTjSrSV>uj1Z Ex h(
+wcmlSiv[mE`Uyp
+E[YcZADEJdZBS
+ElBjGpSAMDVa
+iaDpJPivdmXGDZ`
+R,CEpZl:.MF$j
+AtcQpWYE`UhnGt
+/ZC8sXuRkJ6i5S9*q
+dn1!O_;
+"!J(#Z(
+BkQsWTYbqOVP
+AJteTVHW
+?,#/HS2*a2&AyF]
+K[Se83$u8M r0$[\a
+c:V=$K"P#+QO<`Hf=J[
+xnAcY]eqGJDtSdmjhJt
+a6?%C1)a
+50!mFty,B`6H[F`ib
+_f7EB@=SCtE(km
+?df&F'c<r!0?uWZ
+!'umTmjN0hiWu-
+:w/p'6`WA$.V@MB>
+3D"YKaL-X<u;
+HoJ>CE0?
+VTm\ZWTPN^ueY
+ynAFC`vqR
+hrdS`E_AdP
+y)Y#$/#]
+BxhbHNt`g
+cs8?hbJ)/W)
+YOFXguQiDUs
+EbpHlUWjlDPvlcRT
+L;;<**<>L<
+3KlFEF %
+HsvYmnXJbrvk^EM`
+.`]2S'8P*\
+BXM7LE9K
+7CTqc(K-i[e]6RH
+8iPyo?L!?8+;uH&U
+-csV1xiXfWlVHR\a9M
+^NOJXfrg
+vTqLhqmjemo`
+avuKOfIUmAEUQ
+uJtxDyLtJ`Mh
+TU\vebgkJdfH
+!&cWI2d'<m@m"sT03Ky
+&ueGp?j?+BX%
+\WJ;B9Y!so+-i
+UnJUh`Fa_W
+(RYor`Id%&8e_W6A
+FaypNWKaeAJK[BGY
+#p's"RCk
+Mh\`CfHWyWaDlStk
+#;Nq[2<
+UdWmF:MFJK'W,aO4
+mPC#M[c
+aIVJiy\
+WMZSCnYnUYWO
+#"x#SY&s
+dcGQ^xPsaQJ
+Rlr]aLg
+9guHdM,"l
+K6LaM6t:AU
+\VIFDCpHe
+nBmtQifkPA`O_hJq\
++0!E4JZ3K$.8d
+
+[ciagi_doomsday_ci]
+# To samo, ale bez rozróżniania wielkości liter (wersja z regexu „case-insensitive”).
+# Pozycje to zwykłe ciągi, nie regex.
+6og2B/_<F
+JBrqpDaTbK`Ajlf
+h:#H9;PYm
+YTsArogjKR
+yvcRfSL_CGHdLcN
+&pTRogp#
+epnkwQkEJSC
+DqFETsH_bDCOcsu
+INDHuL
+_yLvuHgRmobwZ_FxI
 
 [ciagi_slabe]
 # Nazwy modułów spotykane w klientach z cheatami. Pojedyncze trafienie = do sprawdzenia.

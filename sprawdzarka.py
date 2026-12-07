@@ -31,7 +31,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
-WERSJA = "1.0"
+WERSJA = "1.1"
 NAZWA = "Sprawdzarka MiloSMP"
 
 OK = "OK"
@@ -312,12 +312,15 @@ class Sygnatury:
         mocne = set(m for m in mocne if len(m) >= 4)
         self.ciagi_mocne = sorted(m for m in mocne if not any(k != m and k in m for k in mocne))
         self.ciagi_slabe = sorted(set(m for m in self.sekcje.get("ciagi_slabe", []) if len(m) >= 4))
+        # Doomsday: dokładne (doklejane do mocnych) i bez rozróżniania wielkości liter
+        self.ciagi_doomsday = sorted(set(m for m in self.sekcje.get("ciagi_doomsday", []) if len(m) >= 5))
+        self.ciagi_ci = sorted(set(m for m in self.sekcje.get("ciagi_doomsday_ci", []) if len(m) >= 5))
 
     def _parsuj(self, tekst):
         sekcja = None
         for linia in tekst.splitlines():
             linia = linia.strip()
-            if not linia or linia.startswith("#"):
+            if not linia or linia == "#" or linia.startswith("# "):
                 continue
             m = re.fullmatch(r"\[([a-z_]+)\]", linia)
             if m:
@@ -744,46 +747,46 @@ def sprawdz_procesy(ctx, w):
 # Pamięć procesu
 # ---------------------------------------------------------------------------
 
-def _warianty(wzorce, utf16=None):
-    """Java 9+ trzyma Stringi jako Latin-1 (kompaktowe), nazwy klas jako UTF-8; UTF-16 tylko dla mocnych."""
-    warianty = []
-    for w in wzorce:
-        warianty.append((w, w.encode("latin-1", "ignore")))
-        if utf16 is None or w in utf16:
-            warianty.append((w, w.encode("utf-16-le")))
-    return warianty
+KAWALEK = 16 * 1024 * 1024
+NAKLADKA = 256
+ZADANIE = 128 * 1024 * 1024
 
 
-def _szukaj(kawalki, wzorce, limit_bajtow, limit_s, utf16=None):
-    """kawalki: generator (adres, bajty). Zwraca (trafienia, bajty, przerwano)."""
-    warianty = _warianty(wzorce, utf16)
-    trafienia, przeskanowano, przerwano = {}, 0, None
-    start = teraz()
-    for pos, dane in kawalki:
-        przeskanowano += len(dane)
-        if not dane[:1] or (dane[0] == 0 and dane[-1] == 0 and not dane.strip(b"\x00")):
-            continue  # pusta (wyzerowana) pamięć
-        for nazwa, bajty in warianty:
-            if nazwa in trafienia:
-                continue
+def przygotuj_wzorce(sig):
+    """(dokładne, bez_wielkości_liter): listy (nazwa, bajty). Java 9+ trzyma Stringi jako Latin-1,
+    natywne biblioteki (np. Doomsday) często jako UTF-16 — dla mocnych ciągów szukamy obu."""
+    dokladne, ci = [], []
+    for w in sig.ciagi_mocne + sig.ciagi_doomsday:
+        dokladne.append((w, w.encode("latin-1", "ignore")))
+        dokladne.append((w, w.encode("utf-16-le")))
+    for w in sig.ciagi_slabe:
+        dokladne.append((w, w.encode("latin-1", "ignore")))
+    for w in sig.ciagi_ci:
+        ci.append((w, w.lower().encode("latin-1", "ignore")))
+        ci.append((w, w.lower().encode("utf-16-le")))
+    return dokladne, ci
+
+
+def _szukaj_w(dane, pos, wz, trafienia):
+    if not dane or (dane[0] == 0 and dane[-1] == 0 and not dane.strip(b"\x00")):
+        return  # pusta (wyzerowana) pamięć
+    dokladne, ci = wz
+    for nazwa, bajty in dokladne:
+        if nazwa not in trafienia:
             i = dane.find(bajty)
             if i >= 0:
                 trafienia[nazwa] = pos + i
-        if przeskanowano >= limit_bajtow:
-            przerwano = "limit rozmiaru"
-            break
-        if teraz() - start > limit_s:
-            przerwano = "limit czasu"
-            break
-    return trafienia, przeskanowano, przerwano
+    if ci:
+        niskie = dane.lower()  # tylko litery ASCII, długość bez zmian
+        for nazwa, bajty in ci:
+            if nazwa not in trafienia:
+                i = niskie.find(bajty)
+                if i >= 0:
+                    trafienia[nazwa] = pos + i
 
 
-KAWALEK = 16 * 1024 * 1024
-NAKLADKA = 256
-
-
-def skanuj_pamiec_linux(pid, wzorce, limit_bajtow, limit_s, utf16=None):
-    """Rzuca PermissionError, gdy system nie pozwala czytać pamięci."""
+def regiony_linux(pid):
+    """Regiony pamięci do przeszukania. Rzuca PermissionError, gdy system nie pozwala czytać pamięci."""
     regiony = []
     with open("/proc/%d/maps" % pid) as f:
         for linia in f:
@@ -791,36 +794,23 @@ def skanuj_pamiec_linux(pid, wzorce, limit_bajtow, limit_s, utf16=None):
             if len(czesci) < 5 or "r" not in czesci[1]:
                 continue
             sciezka = czesci[5].strip() if len(czesci) == 6 else ""
-            # tylko pamięć anonimowa (sterta Javy, metaspace) — pliki z dysku sprawdzamy osobno
-            if sciezka and not (sciezka.startswith("[heap") or sciezka.startswith("[stack") or sciezka.startswith("[anon")):
+            if sciezka in ("[vvar]", "[vsyscall]", "[vdso]", "[vvar_vclock]"):
                 continue
+            if sciezka and not sciezka.startswith("["):
+                sl = sciezka.lower()
+                usuniety = sl.endswith("(deleted)")
+                # pliki z dysku sprawdzamy osobno; tu tylko usunięte i spoza systemu/Javy
+                if not usuniety and (sciezka.startswith(SYSTEMOWE) or sl.endswith((".jar", "/modules", ".jsa"))
+                                     or re.search(r"(java-runtime|/jre|/jdk|/fonts/|\.cache/)", sl)):
+                    continue
             a, b = [int(x, 16) for x in czesci[0].split("-")]
             regiony.append((a, b))
-    mem = open("/proc/%d/mem" % pid, "rb", buffering=0)
-
-    def kawalki():
-        for a, b in regiony:
-            pos = a
-            while pos < b:
-                ile = min(KAWALEK, b - pos)
-                try:
-                    mem.seek(pos)
-                    dane = mem.read(min(ile + NAKLADKA, b - pos))
-                except (OSError, ValueError, OverflowError):
-                    break
-                if not dane:
-                    break
-                yield pos, dane
-                pos += ile
-    try:
-        wynik = _szukaj(kawalki(), wzorce, limit_bajtow, limit_s, utf16)
-    finally:
-        mem.close()
-    return wynik + (len(regiony),)
+    with open("/proc/%d/mem" % pid, "rb", buffering=0):
+        pass  # sprawdzenie uprawnień (ptrace_scope)
+    return regiony
 
 
-def skanuj_pamiec_windows(pid, wzorce, limit_bajtow, limit_s, utf16=None):
-    """Windows: OpenProcess + VirtualQueryEx + ReadProcessMemory (ctypes, bez dodatkowych bibliotek)."""
+def _windows_api():
     import ctypes
     from ctypes import wintypes
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -838,43 +828,155 @@ def skanuj_pamiec_windows(pid, wzorce, limit_bajtow, limit_s, utf16=None):
     k32.ReadProcessMemory.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t,
                                       ctypes.POINTER(ctypes.c_size_t)]
     k32.ReadProcessMemory.restype = wintypes.BOOL
-    PROCESS_QUERY_INFORMATION, PROCESS_VM_READ = 0x0400, 0x0010
-    h = k32.OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, False, pid)
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    return ctypes, k32, MBI
+
+
+def _otworz_windows(pid):
+    ctypes, k32, MBI = _windows_api()
+    h = k32.OpenProcess(0x0400 | 0x0010, False, pid)  # QUERY_INFORMATION | VM_READ
     if not h:
         raise PermissionError("OpenProcess: błąd %d" % ctypes.get_last_error())
-    MEM_COMMIT, MEM_PRIVATE = 0x1000, 0x20000
-    CZYTELNE = (0x02, 0x04, 0x08, 0x20, 0x40, 0x80)  # READONLY, READWRITE, WRITECOPY, EXECUTE_READ...
-    regiony = []
-    adr = 0
-    mbi = MBI()
-    while k32.VirtualQueryEx(h, ctypes.c_void_p(adr), ctypes.byref(mbi), ctypes.sizeof(mbi)):
-        baza = mbi.BaseAddress or 0
-        if mbi.State == MEM_COMMIT and mbi.Type == MEM_PRIVATE and (mbi.Protect & 0xFF) in CZYTELNE \
-                and not (mbi.Protect & 0x100):  # bez PAGE_GUARD
-            regiony.append((baza, baza + mbi.RegionSize))
-        nastepny = baza + mbi.RegionSize
-        if nastepny <= adr:
-            break
-        adr = nastepny
-    bufor = ctypes.create_string_buffer(KAWALEK + NAKLADKA)
-    przeczytane = ctypes.c_size_t()
+    return ctypes, k32, MBI, h
 
-    def kawalki():
-        for a, b in regiony:
+
+def regiony_windows(pid):
+    ctypes, k32, MBI, h = _otworz_windows(pid)
+    MEM_COMMIT, MEM_PRIVATE, MEM_IMAGE = 0x1000, 0x20000, 0x1000000
+    CZYTELNE = (0x02, 0x04, 0x08, 0x20, 0x40, 0x80)
+    regiony, adr, mbi = [], 0, MBI()
+    try:
+        while k32.VirtualQueryEx(h, ctypes.c_void_p(adr), ctypes.byref(mbi), ctypes.sizeof(mbi)):
+            baza = mbi.BaseAddress or 0
+            if mbi.State == MEM_COMMIT and mbi.Type in (MEM_PRIVATE, MEM_IMAGE) \
+                    and (mbi.Protect & 0xFF) in CZYTELNE and not (mbi.Protect & 0x100):
+                regiony.append((baza, baza + mbi.RegionSize))
+            nastepny = baza + mbi.RegionSize
+            if nastepny <= adr:
+                break
+            adr = nastepny
+    finally:
+        k32.CloseHandle(h)
+    return regiony
+
+
+_WZ = None
+
+
+def _init_pracownika(wz):
+    global _WZ
+    _WZ = wz
+
+
+def _pracuj(zadanie):
+    """Przeszukuje jeden kawałek pamięci (wywoływane w osobnym procesie). Zwraca (trafienia, bajty)."""
+    pid, a, b = zadanie
+    trafienia, bajty = {}, 0
+    if IS_WIN:
+        ctypes, k32, MBI, h = _otworz_windows(pid)
+        bufor = ctypes.create_string_buffer(KAWALEK + NAKLADKA)
+        n_ok = ctypes.c_size_t()
+        try:
             pos = a
             while pos < b:
                 ile = min(KAWALEK, b - pos)
                 n = min(ile + NAKLADKA, b - pos)
-                if not k32.ReadProcessMemory(h, ctypes.c_void_p(pos), bufor, n, ctypes.byref(przeczytane)):
-                    pos += ile
-                    continue
-                yield pos, bufor.raw[:przeczytane.value]
+                if k32.ReadProcessMemory(h, ctypes.c_void_p(pos), bufor, n, ctypes.byref(n_ok)):
+                    dane = bufor.raw[:n_ok.value]
+                    bajty += len(dane)
+                    _szukaj_w(dane, pos, _WZ, trafienia)
                 pos += ile
-    try:
-        wynik = _szukaj(kawalki(), wzorce, limit_bajtow, limit_s, utf16)
-    finally:
-        k32.CloseHandle(h)
-    return wynik + (len(regiony),)
+        finally:
+            k32.CloseHandle(h)
+    else:
+        with open("/proc/%d/mem" % pid, "rb", buffering=0) as mem:
+            pos = a
+            while pos < b:
+                ile = min(KAWALEK, b - pos)
+                try:
+                    mem.seek(pos)
+                    dane = mem.read(min(ile + NAKLADKA, b - pos))
+                except (OSError, ValueError, OverflowError):
+                    break
+                if not dane:
+                    break
+                bajty += len(dane)
+                _szukaj_w(dane, pos, _WZ, trafienia)
+                pos += ile
+    return trafienia, bajty
+
+
+def _pracuj_nr(nr_zadanie):
+    nr, zadanie = nr_zadanie
+    return nr, _pracuj(zadanie)
+
+
+def skanuj_pamiec(pid, sig, limit_bajtow=None, limit_s=None):
+    """Zwraca (trafienia{ciąg: adres}, bajty, przerwano, liczba_regionów, procesów_roboczych).
+    Rzuca PermissionError, gdy nie wolno czytać pamięci."""
+    limit_bajtow = limit_bajtow or LIMIT_PAMIEC_BAJTY
+    limit_s = limit_s or LIMIT_PAMIEC_SEKUNDY
+    regiony = regiony_windows(pid) if IS_WIN else regiony_linux(pid)
+    zadania = []
+    for a, b in regiony:
+        while a < b:
+            zadania.append((pid, a, min(b, a + ZADANIE)))
+            a += ZADANIE
+    wz = przygotuj_wzorce(sig)
+    trafienia, bajty, przerwano = {}, 0, None
+    start = teraz()
+    n = max(1, min(8, (os.cpu_count() or 2) - 1))
+
+    def dolicz(wynik):
+        nonlocal bajty
+        t, b_ = wynik
+        bajty += b_
+        for k, v in t.items():
+            trafienia.setdefault(k, v)
+
+    def limit():
+        if bajty >= limit_bajtow:
+            return "limit rozmiaru"
+        if teraz() - start > limit_s:
+            return "limit czasu"
+        return None
+
+    pula = None
+    if n > 1 and len(zadania) > 1:
+        try:
+            import multiprocessing
+            pula = multiprocessing.get_context("spawn").Pool(n, initializer=_init_pracownika, initargs=(wz,))
+        except Exception:
+            pula = None
+    zrobione = set()
+    if pula is not None:
+        try:
+            for i, wynik in pula.imap_unordered(_pracuj_nr, enumerate(zadania)):
+                zrobione.add(i)
+                dolicz(wynik)
+                przerwano = limit()
+                if przerwano:
+                    break
+        except (OSError, Exception):
+            # np. procesy robocze nie mają prawa czytać pamięci (ptrace_scope) — dokończ tutaj
+            pula_blad = True
+        else:
+            pula_blad = False
+        finally:
+            pula.terminate()
+            pula.join()
+        if not pula_blad:
+            return trafienia, bajty, przerwano, len(regiony), n
+    n = 1
+    _init_pracownika(wz)
+    for i, z in enumerate(zadania):
+        if i in zrobione:
+            continue
+        dolicz(_pracuj(z))
+        przerwano = limit()
+        if przerwano:
+            break
+    return trafienia, bajty, przerwano, len(regiony), n
 
 
 def pamiec_przez_sudo(pid):
@@ -904,9 +1006,8 @@ def tryb_pamiec(pid):
     """Wywoływane jako root: skanuje pamięć jednego procesu i wypisuje JSON (nic więcej nie robi)."""
     sig = Sygnatury()
     try:
-        traf, bajty, przerwano, nreg = skanuj_pamiec_linux(pid, sig.ciagi_mocne + sig.ciagi_slabe,
-                                                           LIMIT_PAMIEC_BAJTY, LIMIT_PAMIEC_SEKUNDY, set(sig.ciagi_mocne))
-        print(json.dumps({"trafienia": traf, "bajty": bajty, "przerwano": przerwano, "regiony": nreg}))
+        traf, bajty, przerwano, nreg, n = skanuj_pamiec(pid, sig)
+        print(json.dumps({"trafienia": traf, "bajty": bajty, "przerwano": przerwano, "regiony": nreg, "procesy": n}))
     except OSError as e:
         print(json.dumps({"blad": str(e)}))
 
@@ -919,28 +1020,26 @@ def sprawdz_pamiec(ctx, w):
     if not klienci:
         w.brak("Brak działającego klienta Minecrafta — nie ma czego skanować. Włącz grę i skanuj ponownie.")
         return
-    w.info("Szukane ciągi: %d mocnych, %d słabych (kodowanie Latin-1 i UTF-16)." % (len(sig.ciagi_mocne), len(sig.ciagi_slabe)))
+    w.info("Szukane ciągi: %d mocnych, %d Doomsday (+%d bez wielkości liter), %d słabych." % (
+        len(sig.ciagi_mocne), len(sig.ciagi_doomsday), len(sig.ciagi_ci), len(sig.ciagi_slabe)))
     if IS_MAC:
         w.brak("macOS: odczyt pamięci innego procesu wymaga uprawnień roota i jest blokowany przez "
                "System Integrity Protection (SIP) oraz „hardened runtime” Javy z launchera. "
                "Skrypt w Pythonie (bez dodatkowych bibliotek) nie może go wykonać. "
                "Zamiast tego sprawdź załadowane pliki w pozycji „Procesy Javy” (lsof).")
         return
-    wzorce = sig.ciagi_mocne + sig.ciagi_slabe
     for p in klienci:
         w.info("")
         w.info("── PID %d" % p.pid)
         metoda = "bezpośrednio"
         try:
-            if IS_WIN:
-                traf, bajty, przerwano, nreg = skanuj_pamiec_windows(p.pid, wzorce, LIMIT_PAMIEC_BAJTY, LIMIT_PAMIEC_SEKUNDY, set(sig.ciagi_mocne))
-            else:
-                traf, bajty, przerwano, nreg = skanuj_pamiec_linux(p.pid, wzorce, LIMIT_PAMIEC_BAJTY, LIMIT_PAMIEC_SEKUNDY, set(sig.ciagi_mocne))
+            traf, bajty, przerwano, nreg, nproc = skanuj_pamiec(p.pid, sig)
+            metoda = "bezpośrednio, %d proc." % nproc
         except PermissionError as e:
             dane = pamiec_przez_sudo(p.pid) if IS_LINUX and os.geteuid() != 0 else None
             if dane and "blad" not in dane:
                 traf, bajty, przerwano, nreg = dane["trafienia"], dane["bajty"], dane["przerwano"], dane["regiony"]
-                metoda = "przez " + dane["metoda"]
+                metoda = "przez %s, %d proc." % (dane["metoda"], dane.get("procesy", 1))
             else:
                 if IS_WIN:
                     powod = ("Windows nie pozwolił odczytać pamięci gry (%s). Uruchom PowerShell jako "
@@ -963,8 +1062,14 @@ def sprawdz_pamiec(ctx, w):
         if przerwano:
             w.info("   Skan nie objął całej pamięci — brak trafień nie jest pełnym dowodem.")
         mocne_set = set(sig.ciagi_mocne)
+        doomsday = set(sig.ciagi_doomsday) | set(sig.ciagi_ci)
+        n_dd = sum(1 for c in traf if c in doomsday)
+        if n_dd:
+            w.znalezisko(MOCNE, "PID %d: w pamięci gry są ciągi klienta DOOMSDAY (%d z %d)." % (p.pid, n_dd, len(doomsday)))
         for ciag, adr in sorted(traf.items()):
-            if ciag in mocne_set:
+            if ciag in doomsday:
+                w.znalezisko(MOCNE, "PID %d: ciąg Doomsday „%s” (adres 0x%x)" % (p.pid, ciag, adr))
+            elif ciag in mocne_set:
                 w.znalezisko(MOCNE, "PID %d: w pamięci gry jest ciąg „%s” (adres 0x%x)" % (p.pid, ciag, adr))
             else:
                 w.znalezisko(SLABE, "PID %d: w pamięci gry jest ciąg „%s” (adres 0x%x) — może pochodzić z czatu/serwera, sprawdź kontekst" % (p.pid, ciag, adr))
@@ -1426,6 +1531,9 @@ def sprawdz_pliki(ctx, w):
                 ocen_plik(plik_r, "Kosz")
         w.info("Kosz Windows: %d elementów" % len(kosz_windows()))
 
+    if IS_WIN:
+        sprawdz_usn(ctx, w)
+
     # Katalogi tymczasowe
     tmp = [] if IS_WIN else ["/tmp", "/var/tmp", "/dev/shm"]
     if os.environ.get("TMPDIR"):
@@ -1577,6 +1685,9 @@ def sprawdz_historie(ctx, w):
         except OSError:
             pass
 
+    if IS_WIN:
+        sprawdz_windows_slady(ctx, w)
+
     # 2. Ostatnio używane pliki
     if IS_LINUX:
         xbel = Path(os.environ.get("XDG_DATA_HOME", HOME / ".local" / "share")) / "recently-used.xbel"
@@ -1689,7 +1800,13 @@ def sprawdz_historie(ctx, w):
                 ctx.setdefault("latest_logi", []).append(lp)
             licznik = 0
             widziane = ctx.setdefault("widziane_logi", set())
+            wejscia = 0
             for linia in tekst.splitlines():
+                m_wej = re.search(r"^\[?([\d:\-T. ]+)\]?.*Connecting to ([^,\s]+), (\d+)", linia)
+                if m_wej and wejscia < 15:
+                    wejscia += 1
+                    w.info("      wejście na serwer: %s%s (%s, %s)" % (m_wej.group(2), (":" + m_wej.group(3)) if m_wej.group(3) else "",
+                                                                    os.path.basename(lp), m_wej.group(1).strip()))
                 if re.search(r"(ClassNotFoundException|was not found|Error loading class|Could not find|missing)", linia):
                     continue
                 klucz = re.sub(r"^\s*(\[[^\]]*\]\s*)+", "", linia)[:300]
@@ -1869,6 +1986,233 @@ def sprawdz_czyszczenie(ctx, w):
     # macOS: Unified Log / historia zainstalowanych
     if IS_MAC:
         w.info("macOS: nie sprawdzono dziennika systemowego (log show) — wymaga uprawnień administratora i trwa długo.")
+
+
+# ---------------------------------------------------------------------------
+# Windows: BAM, dziennik NTFS (USN), zrzuty awarii, WER, Oracle .oracle_jre_usage
+# ---------------------------------------------------------------------------
+
+def jest_admin():
+    if IS_WIN:
+        try:
+            import ctypes
+            return bool(ctypes.windll.shell32.IsUserAnAdmin())
+        except (AttributeError, OSError):
+            return False
+    return hasattr(os, "geteuid") and os.geteuid() == 0
+
+
+def filetime(ft):
+    return ft / 1e7 - 11644473600
+
+
+def mapa_urzadzen():
+    """\\Device\\HarddiskVolumeN -> C: (do ścieżek z BAM)."""
+    mapa = {}
+    try:
+        import ctypes
+        bufor = ctypes.create_unicode_buffer(1024)
+        for litera in "CDEFGHIJ":
+            if ctypes.windll.kernel32.QueryDosDeviceW(litera + ":", bufor, 1024):
+                mapa[bufor.value.lower()] = litera + ":"
+    except (AttributeError, OSError):
+        pass
+    return mapa
+
+
+def wpisy_bam():
+    """Lista (ścieżka, czas_ostatniego_uruchomienia) z rejestru BAM. None = brak dostępu."""
+    import winreg
+    import struct
+    wynik, dostep = [], False
+    mapa = mapa_urzadzen()
+    for klucz in (r"SYSTEM\CurrentControlSet\Services\bam\State\UserSettings",
+                  r"SYSTEM\CurrentControlSet\Services\bam\UserSettings"):
+        try:
+            k = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, klucz)
+        except OSError:
+            continue
+        dostep = True
+        i = 0
+        while True:
+            try:
+                sid = winreg.EnumKey(k, i)
+            except OSError:
+                break
+            i += 1
+            try:
+                ks = winreg.OpenKey(k, sid)
+            except OSError:
+                continue
+            j = 0
+            while True:
+                try:
+                    nazwa, dane, typ = winreg.EnumValue(ks, j)
+                except OSError:
+                    break
+                j += 1
+                if typ != winreg.REG_BINARY or not isinstance(dane, bytes) or len(dane) < 8:
+                    continue
+                sciezka = nazwa
+                for dev, lit in mapa.items():
+                    if sciezka.lower().startswith(dev + "\\"):
+                        sciezka = lit + sciezka[len(dev):]
+                        break
+                wynik.append((sciezka, filetime(struct.unpack_from("<q", dane, 0)[0])))
+    return wynik if dostep else None
+
+
+def sprawdz_windows_slady(ctx, w):
+    """Dopisywane do „Historia uruchomień i logi” na Windowsie."""
+    sig = ctx["sig"]
+    tmp_rx = TYMCZASOWE_RX % re.escape(ukosniki(HOME).lower())
+
+    # BAM — programy uruchamiane przez użytkownika (ścieżka + czas)
+    try:
+        bam = wpisy_bam()
+    except ImportError:
+        bam = None
+    if bam is None:
+        w.brak("BAM (rejestr uruchomionych programów) wymaga uruchomienia jako administrator.")
+    else:
+        w.mialo_dane = True
+        w.info("")
+        w.info("BAM: %d uruchomionych programów" % len(bam))
+        for sciezka, kiedy in sorted(bam, key=lambda x: -x[1]):
+            nazwa = os.path.basename(sciezka.replace("\\", "/"))
+            t = sig.proces(nazwa) or sig.nazwa_mocna(nazwa, kontekst_mc=nazwa.lower().endswith((".exe", ".jar")))
+            istnieje = os.path.exists(sciezka) if re.match(r"^[A-Za-z]:\\", sciezka) else None
+            if t:
+                w.znalezisko(MOCNE, "BAM: uruchamiano %s (pasuje do „%s”, %s)%s" % (
+                    sciezka, t, czas(kiedy), "" if istnieje is not False else " — PLIKU JUŻ NIE MA"))
+            elif teraz() - kiedy < 3 * DOBA:
+                if istnieje is False and nazwa.lower().endswith(".exe"):
+                    w.znalezisko(SLABE, "BAM: niedawno uruchomiony program, którego już nie ma: %s (%s)" % (sciezka, czas(kiedy)))
+                elif re.match(tmp_rx, ukosniki(sciezka).lower()):
+                    w.info("   uruchomiony z Pobranych/Temp: %s (%s)" % (sciezka, czas(kiedy)))
+
+    # Zrzuty awarii i raporty WER (wstrzyknięty cheat często wywala javaw.exe)
+    miejsca = [LOCALAPPDATA / "CrashDumps",
+               Path(os.environ.get("ProgramData", "C:\\ProgramData")) / "Microsoft" / "Windows" / "WER" / "ReportArchive",
+               Path(os.environ.get("ProgramData", "C:\\ProgramData")) / "Microsoft" / "Windows" / "WER" / "ReportQueue",
+               LOCALAPPDATA / "Microsoft" / "Windows" / "WER" / "ReportArchive"]
+    for m in miejsca:
+        try:
+            wpisy = list(os.scandir(m))
+        except OSError:
+            continue
+        w.mialo_dane = True
+        w.info("%s: %d wpisów" % (m, len(wpisy)))
+        for e in wpisy:
+            try:
+                kiedy = e.stat().st_mtime
+            except OSError:
+                continue
+            nl = e.name.lower()
+            t = sig.proces(e.name) or sig.nazwa_mocna(e.name, kontekst_mc=True)
+            if t:
+                w.znalezisko(MOCNE, "Raport awarii %s pasuje do „%s” (%s)" % (e.name, t, czas(kiedy)))
+            elif ("javaw" in nl or "java.exe" in nl or "minecraft" in nl) and teraz() - kiedy < 7 * DOBA:
+                w.znalezisko(SLABE, "Awaria gry (Javy) %s — %s. Wstrzyknięte cheaty często wywołują crash; zapytaj gracza." % (e.name, czas(kiedy)))
+
+    # Oracle Java: .oracle_jre_usage — które Javy uruchamiano i kiedy
+    oracle = Path(os.environ.get("ProgramData", "C:\\ProgramData")) / "Oracle" / "Java" / ".oracle_jre_usage"
+    try:
+        pliki = list(os.scandir(oracle))
+        w.mialo_dane = True
+        w.info("%s: %d wpisów" % (oracle, len(pliki)))
+        for e in pliki:
+            tekst = czytaj_tekst(e.path, 4096) or ""
+            sciezka = tekst.splitlines()[0].strip() if tekst.strip() else e.name
+            try:
+                kiedy = czas(e.stat().st_mtime)
+            except OSError:
+                kiedy = "?"
+            w.info("   Java: %s (ostatnio %s)" % (sciezka, kiedy))
+            if re.match(tmp_rx, ukosniki(sciezka).lower()):
+                w.znalezisko(SLABE, "Java uruchamiana z Pobranych/Temp: %s (%s)" % (sciezka, kiedy))
+    except OSError:
+        pass
+
+
+def sprawdz_usn(ctx, w):
+    """Windows: dziennik zmian NTFS (USN) — usunięte/przemianowane .jar, .exe, .pf itd. Wymaga administratora."""
+    sig = ctx["sig"]
+    if not jest_admin():
+        w.brak("Dziennik NTFS (USN) wymaga uruchomienia jako administrator.")
+        return
+    dysk = (os.environ.get("SystemDrive") or "C:").rstrip("\\")
+    try:
+        proc = subprocess.Popen(["fsutil", "usn", "readjournal", dysk, "csv"], stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, creationflags=0x08000000)
+    except OSError as e:
+        w.brak("Nie udało się uruchomić fsutil: %s" % e)
+        return
+    import csv
+    import io
+    start = teraz()
+    linie = 0
+    usuniete_jar, usuniete_pf, przemianowane = [], 0, []
+    rozsz = (".jar", ".exe", ".dll", ".zip", ".rar", ".7z", ".config", ".version", ".timestamp")
+    czytnik = csv.reader(io.TextIOWrapper(proc.stdout, encoding="utf-8", errors="replace"))
+    przerwano = False
+    try:
+        for wiersz in czytnik:
+            linie += 1
+            if linie % 50000 == 0 and teraz() - start > 240:
+                przerwano = True
+                break
+            if len(wiersz) < 6:
+                continue
+            nazwa = wiersz[1].strip()
+            nl = nazwa.lower()
+            try:
+                powod = int(wiersz[3].strip(), 16)
+            except ValueError:
+                continue  # nagłówek
+            kiedy = wiersz[5].strip()
+            usuniecie = bool(powod & 0x200)
+            zmiana_nazwy = bool(powod & 0x3000)
+            if not (nl.endswith(rozsz) or nl.endswith(".pf") or "fabric" in nl):
+                t = sig.nazwa_mocna(nazwa) if (usuniecie or zmiana_nazwy) else None
+                if t:
+                    w.znalezisko(MOCNE, "Dziennik NTFS: %s „%s” (pasuje do „%s”, %s)" % (
+                        "usunięto" if usuniecie else "zmiana nazwy", nazwa, t, kiedy))
+                continue
+            t = sig.nazwa_mocna(nazwa, kontekst_mc=True)
+            if t:
+                w.znalezisko(MOCNE, "Dziennik NTFS: %s „%s” (pasuje do „%s”, %s)" % (
+                    "usunięto" if usuniecie else ("zmiana nazwy" if zmiana_nazwy else "zmiana"), nazwa, t, kiedy))
+            elif usuniecie and nl.endswith(".pf"):
+                usuniete_pf += 1
+            elif usuniecie and nl.endswith(".jar"):
+                usuniete_jar.append((nazwa, kiedy))
+            elif zmiana_nazwy and nl.endswith((".jar", ".exe")):
+                przemianowane.append((nazwa, kiedy))
+    finally:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+    if linie == 0:
+        w.brak("fsutil nie zwrócił dziennika NTFS (brak uprawnień albo dziennik wyłączony).")
+        if not w.znaleziska:
+            w.znalezisko(SLABE, "Nie da się odczytać dziennika NTFS na %s — mógł zostać usunięty (fsutil usn deletejournal)." % dysk)
+        return
+    w.mialo_dane = True
+    w.info("Dziennik NTFS %s: przeczytano %d wpisów%s" % (dysk, linie, " (przerwano: limit czasu)" if przerwano else ""))
+    if linie < 5000 and not przerwano:
+        w.znalezisko(SLABE, "Dziennik NTFS jest bardzo krótki (%d wpisów) — mógł zostać niedawno wyczyszczony." % linie)
+    if usuniete_pf > 20:
+        w.znalezisko(MOCNE, "Dziennik NTFS: usunięto %d plików Prefetch (.pf) — czyszczenie śladów uruchomień." % usuniete_pf)
+    elif usuniete_pf:
+        w.info("Usunięte pliki .pf: %d (Windows sam czyści stare wpisy — kilka to normalne)" % usuniete_pf)
+    for nazwa, kiedy in usuniete_jar[-30:]:
+        w.znalezisko(SLABE, "Dziennik NTFS: usunięto plik .jar „%s” (%s)" % (nazwa, kiedy))
+    if len(usuniete_jar) > 30:
+        w.info("… oraz %d starszych usuniętych .jar" % (len(usuniete_jar) - 30))
+    for nazwa, kiedy in przemianowane[-20:]:
+        w.info("   zmiana nazwy: %s (%s)" % (nazwa, kiedy))
 
 
 # ---------------------------------------------------------------------------
@@ -2366,6 +2710,8 @@ def tryb_okienkowy():
 # ---------------------------------------------------------------------------
 
 def main():
+    import multiprocessing
+    multiprocessing.freeze_support()
     args = sys.argv[1:]
     if "-h" in args or "--help" in args or "--pomoc" in args:
         print(__doc__)

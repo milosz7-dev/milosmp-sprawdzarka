@@ -56,10 +56,10 @@ Każda pozycja ma status **OK** / **PODEJRZANE** / **BRAK DANYCH** i szczegóły
 | # | Sprawdzenie | Linux | macOS | Windows |
 |---|---|---|---|---|
 | 1 | **Procesy Javy / Minecrafta**: argumenty (`-javaagent`, `-agentpath`, debuger `jdwp`, `-Xbootclasspath`), jary na liście klas, wstrzykiwane biblioteki (`LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`, `JAVA_TOOL_OPTIONS`), pliki załadowane przez grę (także **usunięte z dysku po załadowaniu**), autoclickery i edytory pamięci | `/proc` | `ps`, `lsof` | CIM, lista DLL |
-| 2 | **Pamięć gry** („doomsday strings”): szukanie ciągów znanych cheatów w pamięci procesu Minecrafta | `/proc/<pid>/mem` (sudo) | ✖ (SIP) | `ReadProcessMemory` |
+| 2 | **Pamięć gry** („doomsday strings”): 124 ciągi klienta **Doomsday** (te same, co do System Informera / Process Hackera), 10 ciągów z regexu bez rozróżniania wielkości liter i nazwy/pakiety znanych klientów. Kodowanie ANSI i Unicode, sterta Javy i wstrzyknięte biblioteki. Szuka na kilku rdzeniach naraz | `/proc/<pid>/mem` (sudo) | ✖ (SIP) | `ReadProcessMemory` |
 | 3 | **`.minecraft` i launchery** (oficjalny, Prism, PolyMC, MultiMC, TLauncher, SKLauncher, Lunar, Feather, Badlion, LabyMod, CurseForge, Modrinth, ATLauncher, GDLauncher): nazwy modów, **zawartość jarów** (pakiety klas, `fabric.mod.json`, `mods.toml`, wbudowane jary), hashe SHA-256, wersje gry z nietypowym klientem, paczki zasobów X-Ray, wyłączone mody, świeżo usunięte mody (folder zmieniony później niż pliki) | ✔ | ✔ | ✔ |
-| 4 | **Pobrane, Pulpit, Kosz, katalogi tymczasowe**: pliki cheatów, jary w środku, usunięte jary z datą usunięcia | Kosz `.trashinfo` | `~/.Trash`* | `$Recycle.Bin` |
-| 5 | **Historia i logi**: historia powłoki (bash/zsh/fish, PowerShell), ostatnio otwierane pliki, polecenia czyszczące ślady, logi gry i launcherów (lista modów przy starcie) | `recently-used.xbel` | ostatnie elementy*, baza kwarantanny (skąd pobrano pliki) | Recent, Prefetch (admin) |
+| 4 | **Pobrane, Pulpit, Kosz, katalogi tymczasowe**: pliki cheatów, jary w środku, usunięte jary z datą usunięcia | Kosz `.trashinfo` | `~/.Trash`* | `$Recycle.Bin`, dziennik NTFS (USN, admin): usunięte/przemianowane `.jar`, `.exe`, `.pf` |
+| 5 | **Historia i logi**: historia powłoki (bash/zsh/fish, PowerShell), ostatnio otwierane pliki, polecenia czyszczące ślady, logi gry i launcherów (lista modów przy starcie) | `recently-used.xbel` | ostatnie elementy*, baza kwarantanny (skąd pobrano pliki) | Recent, Prefetch, BAM (admin), CrashDumps, WER, `.oracle_jre_usage`, godziny wejść na serwery z `latest.log` |
 | 6 | **Czas działania i czyszczenie śladów**: restart komputera/gry tuż przed sprawdzaniem, pusta historia, historia → `/dev/null`, opróżniony kosz, skasowane `latest.log`, pusty Prefetch/Recent | ✔ | ✔ | ✔ |
 
 \* macOS: do Kosza i listy ostatnich elementów potrzebny jest „Pełny dostęp do dysku” dla Terminala
@@ -78,6 +78,9 @@ Zwykły plik tekstowy z sekcjami. Admin może go edytować bez znajomości Pytho
 - `[nazwy_slabe]`: rzeczy często zakazane, ale nie zawsze cheaty (Baritone, Freecam). Wynik „do sprawdzenia”.
 - `[pakiety]` / `[pakiety_slabe]`: ścieżki klas w jarach (`net/wurstclient/`). Łapie mody z **przemienioną nazwą**.
 - `[ciagi_mocne]` / `[ciagi_slabe]`: ciągi szukane w pamięci gry.
+- `[ciagi_doomsday]`: ciągi klienta Doomsday (dokładny zapis). `[ciagi_doomsday_ci]`: to samo bez rozróżniania
+  wielkości liter. To zwykłe ciągi, nie regex. Komentarz w pliku to tylko linia `# ` (krzyżyk i spacja),
+  więc ciągi typu `#@_]D$f7+:!s` działają.
 - `[procesy]`: autoclickery, edytory pamięci.
 - `[agenci_dozwoleni]`: normalne `-javaagent` (authlib-injector, Lunar, Feather…).
 - `[wersje_dozwolone]`: wzorce zwykłych folderów `versions/`.
@@ -104,9 +107,49 @@ Wynik to **wskazówka dla admina, nie wyrok**. Brak znalezisk nie znaczy, że ko
 - **Skan pamięci ma limit** (16 GB / 240 s). Przy przerwaniu raport mówi to wprost.
 - **Skuteczne czyszczenie śladów** narzędziami typu BleachBit, `shred`, wyczyszczony Prefetch. Program wskazuje
   oznaki czyszczenia (pusta historia, świeże zmiany folderów), ale nie odtworzy usuniętych danych.
-  Nie czyta też dziennika NTFS (USN), Amcache, ShimCache ani Unified Log macOS.
+  Nie czyta Amcache, ShimCache, $MFT ani Unified Log macOS. Dziennik NTFS i BAM czyta tylko z uprawnieniami administratora.
 - **Fałszywe alarmy**: ciąg w pamięci może pochodzić z czatu lub nazwy gracza, a „Freecam” bywa legalnym
   modem w singleplayerze. Zawsze obejrzyj ścieżkę/plik razem z graczem.
+
+## Ściąga dla admina: ręczne sprawdzanie
+
+Program robi większość automatycznie. Te kroki zostają dla admina na czacie głosowym lub ekranie gracza.
+
+**W Minecrafcie** naciśnij po kolei klawisze, pod którymi cheaty zwykle otwierają menu: prawy i lewy Shift,
+prawy i lewy Ctrl, prawy i lewy Alt, P, O, M.
+
+**Słowa do szukania w logach** (program szuka ich sam w logach gry i launcherów): Wurst, Impact, Meteor, catlean,
+Aristois, LiquidBounce, bleach, thunderhack, inertia, baritone, elytra, invmove, Lambda. Rzadsze: ares, Sigma,
+Future Client, Prestige, SalHack, Kami/Kami Blue, EarthHack, Seppuku, Phobos, Pyro, RusherHack, Konas, Gamesense,
+Triton, BaseClient, Bope, Cornos, ForgeHax. `connecting` w `latest.log` pokazuje, kiedy gracz wchodził na serwer
+(program wypisuje to w szczegółach).
+
+**Windows, Win+R** (program sprawdza je automatycznie, oznaczone ✔):
+
+| Miejsce | Program |
+|---|---|
+| `C:\ProgramData\Oracle\Java\.oracle_jre_usage\` | ✔ |
+| `prefetch` | ✔ (admin) |
+| `shell:recent` | ✔ |
+| `shell:history` (historia Internet Explorera/Edge Legacy) | ✖ |
+| `%localappdata%\CrashDumps` | ✔ |
+| `searches` (zapisane wyszukiwania) | ✖ |
+| `%temp%` | ✔ |
+| `C:\ProgramData\Microsoft\Windows\WER\ReportArchive` | ✔ |
+| Kosz `C:\$Recycle.Bin` | ✔ |
+| Dziennik NTFS (`.jar`, `.exe`, `.config`, `.version`, `.pf`, `.timestamp`, `.zip`, `.rar`, `fabric`) | ✔ (admin) |
+
+**Zewnętrzne narzędzia na Windows** (nie są nasze, linki dla adminów):
+
+- Echo (BAM, darmowe): https://echo.ac/free, Journal: https://dl.echo.ac/tool/journal
+- System Informer (dawniej Process Hacker): pamięć `javaw.exe`, zakładka Memory → Strings, ciągi z `[ciagi_doomsday]`:
+  https://sourceforge.net/projects/systeminformer/files/systeminformer-3.2.25011-release-setup.exe/download
+- LastActivityView: https://www.nirsoft.net/utils/lastactivityview.zip
+- WinPrefetchView: https://www.nirsoft.net/utils/winprefetchview-x64.zip
+- Everything (szybkie szukanie plików): https://www.voidtools.com/downloads/
+- UsbDriveLog: https://www.nirsoft.net/utils/usb_drive_log.html
+- JournalTrace: https://github.com/spokwn/JournalTrace
+- BAM Parser: https://github.com/spokwn/BAM-parser/releases/tag/v1.2.9
 
 ## Testy
 
